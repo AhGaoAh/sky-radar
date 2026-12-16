@@ -497,6 +497,12 @@
         <button id="btnApplyCoords">确定</button>
       </div>
 
+      <div style="font-size:12px;color:var(--muted);">自定义专属代理 URL（如 Cloudflare Worker，可选）：</div>
+      <div class="input-row">
+        <input type="text" id="inProxy" placeholder="https://your-worker.workers.dev" />
+        <button id="btnSaveProxy">保存</button>
+      </div>
+
       <div style="font-size:12px;color:var(--muted);">纯 iPhone 离线/快捷指令导入实时航班 JSON：</div>
       <div class="input-row">
         <input type="text" id="inJson" placeholder="粘贴 FR24 / OpenSky / airplanes.live JSON" />
@@ -772,6 +778,24 @@
         const wrapErr = (name, p) => p.catch(e => {
           throw new Error(`${name}:${e && e.name === "AbortError" ? "超时" : (e && e.message ? e.message : "失败")}`);
         });
+
+        // Custom Cloudflare Worker / user proxy (if configured)
+        const customProxy = localStorage.getItem("sky_radar_proxy") || "";
+        if (customProxy) {
+          const sep = customProxy.includes("?") ? "&" : "?";
+          providers.push(wrapErr("专属代理",
+            fetchWithTimeout(
+              `${customProxy}${sep}lat=${state.lat.toFixed(4)}&lon=${state.lon.toFixed(4)}&km=${state.radiusKm}`,
+              8000
+            ).then(async res => {
+              if (!res.ok) throw new Error(`HTTP ${res.status}`);
+              const data = await res.json();
+              const parsed = parseAnyAircraftJson(data);
+              if (!parsed) throw new Error("empty");
+              return { list: parsed.list, source: data.source || "专属代理" };
+            })
+          ));
+        }
 
         // Only try local Python proxy if hosted on localhost / LAN IP (not github.io)
         if ((location.protocol === "http:" || location.protocol === "https:") && !location.hostname.endsWith("github.io")) {
@@ -1603,6 +1627,15 @@
         }
       });
 
+      document.getElementById("inProxy").value = localStorage.getItem("sky_radar_proxy") || "";
+      document.getElementById("btnSaveProxy").addEventListener("click", () => {
+        const val = document.getElementById("inProxy").value.trim();
+        if (val) localStorage.setItem("sky_radar_proxy", val);
+        else localStorage.removeItem("sky_radar_proxy");
+        locModal.classList.remove("open");
+        fetchAircraft();
+      });
+
       btnRefresh.addEventListener("click", () => {
         fetchSatellites();
         fetchAircraft();
@@ -1614,27 +1647,39 @@
       window.addEventListener("resize", resizeCanvas);
       resizeCanvas();
       hudLoc.textContent = `${state.locName} (${state.lat.toFixed(2)}, ${state.lon.toFixed(2)})`;
-      requestGPS(true);
-      fetchSatellites();
 
-      // Check URL hash for Shortcut-injected data (#fr24=... or #data=...)
+      // Check URL hash for Shortcut-injected data (#loc=lat,lon&fr24=... or #data=...)
       let hasHashData = false;
-      if (location.hash.startsWith("#fr24=") || location.hash.startsWith("#data=")) {
+      if (location.hash.length > 1) {
         try {
-          const raw = decodeURIComponent(location.hash.split("=").slice(1).join("="));
-          const parsed = parseAnyAircraftJson(raw);
-          if (parsed) {
-            state.aircraft = parsed.list;
-            state.airSource = parsed.source;
-            updateTrails(parsed.list);
-            setStatus("live", `${parsed.source} (${parsed.list.length}架) · ${state.satSource}`);
-            hasHashData = true;
+          const hp = new URLSearchParams(location.hash.slice(1));
+          if (hp.has("loc")) {
+            const [hLat, hLon] = hp.get("loc").split(",").map(Number);
+            if (Number.isFinite(hLat) && Number.isFinite(hLon)) {
+              state.lat = hLat;
+              state.lon = hLon;
+              state.locName = "快捷指令定位";
+              hudLoc.textContent = `${state.locName} (${hLat.toFixed(2)}, ${hLon.toFixed(2)})`;
+            }
+          }
+          const rawJson = hp.get("fr24") || hp.get("data");
+          if (rawJson) {
+            const parsed = parseAnyAircraftJson(rawJson);
+            if (parsed) {
+              state.aircraft = parsed.list;
+              state.airSource = parsed.source;
+              updateTrails(parsed.list);
+              setStatus("live", `${parsed.source} (${parsed.list.length}架) · ${state.satSource}`);
+              hasHashData = true;
+            }
           }
         } catch (_) {}
       }
       if (!hasHashData) {
+        requestGPS(true);
         fetchAircraft();
       }
+      fetchSatellites();
 
       // Auto-refresh aircraft every 10s (and sim every 2.5s)
       setInterval(() => {
