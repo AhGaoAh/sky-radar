@@ -1,0 +1,1645 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="theme-color" content="#040b0e" />
+  <title>天穹雷达 · Sky &amp; Orbit Radar</title>
+  <style>
+    :root {
+      --bg: #040b0e;
+      --panel: rgba(9, 22, 28, 0.88);
+      --panel-border: rgba(34, 211, 238, 0.22);
+      --radar-green: #22ff88;
+      --radar-dim: rgba(34, 255, 136, 0.16);
+      --low-alt: #38bdf8;
+      --high-alt: #22ff88;
+      --station: #fbbf24;
+      --satellite: #e879f9;
+      --text: #e6f7f2;
+      --muted: #7da1a8;
+      --danger: #fb7185;
+      --safe-top: env(safe-area-inset-top, 0px);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: radial-gradient(circle at 50% 42%, #091d24 0%, #040b0e 72%);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif;
+    }
+
+    .app {
+      display: flex;
+      flex-direction: column;
+      height: 100dvh;
+      padding-top: calc(var(--safe-top) + 8px);
+      padding-bottom: calc(var(--safe-bottom) + 8px);
+      padding-left: 12px;
+      padding-right: 12px;
+      gap: 8px;
+    }
+
+    /* Top Bar */
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .brand {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+
+    .brand-title {
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: 0.4px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .pulse-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--radar-green);
+      box-shadow: 0 0 8px var(--radar-green);
+      animation: pulse 1.8s infinite;
+      flex-shrink: 0;
+    }
+
+    .pulse-dot.sim {
+      background: var(--station);
+      box-shadow: 0 0 8px var(--station);
+    }
+
+    .pulse-dot.err {
+      background: var(--danger);
+      box-shadow: 0 0 8px var(--danger);
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.75); }
+    }
+
+    .status-line {
+      font-size: 11px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .top-actions {
+      display: flex;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    button {
+      appearance: none;
+      border: 1px solid var(--panel-border);
+      background: var(--panel);
+      color: var(--text);
+      border-radius: 10px;
+      padding: 7px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      transition: transform 0.12s ease, border-color 0.15s ease, background 0.15s ease;
+    }
+
+    button:active {
+      transform: scale(0.96);
+    }
+
+    button.active {
+      border-color: var(--radar-green);
+      background: rgba(34, 255, 136, 0.14);
+      color: var(--radar-green);
+    }
+
+    /* Controls & Filters */
+    .controls-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      flex-shrink: 0;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .controls-row::-webkit-scrollbar { display: none; }
+
+    .seg-group {
+      display: inline-flex;
+      background: rgba(8, 20, 26, 0.9);
+      border: 1px solid var(--panel-border);
+      border-radius: 10px;
+      padding: 2px;
+      gap: 2px;
+      flex-shrink: 0;
+    }
+
+    .seg-btn {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      padding: 5px 9px;
+      border-radius: 8px;
+      font-size: 11px;
+      font-weight: 600;
+    }
+
+    .seg-btn.active {
+      background: rgba(34, 255, 136, 0.18);
+      color: var(--radar-green);
+    }
+
+    /* Filter legend chips */
+    .legend-row {
+      display: flex;
+      gap: 6px;
+      overflow-x: auto;
+      scrollbar-width: none;
+      flex-shrink: 0;
+      padding-bottom: 2px;
+    }
+    .legend-row::-webkit-scrollbar { display: none; }
+
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 5px 9px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: rgba(10, 24, 30, 0.8);
+      font-size: 11px;
+      color: var(--muted);
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .chip.on {
+      color: var(--text);
+      border-color: rgba(255, 255, 255, 0.28);
+      background: rgba(18, 42, 52, 0.9);
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    /* Radar Stage */
+    .radar-stage {
+      position: relative;
+      flex: 1;
+      min-height: 240px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    canvas#radar {
+      width: 100%;
+      height: 100%;
+      display: block;
+      touch-action: manipulation;
+    }
+
+    .hud-tl, .hud-tr, .hud-bl {
+      position: absolute;
+      font-size: 11px;
+      color: var(--muted);
+      pointer-events: none;
+      line-height: 1.4;
+      font-variant-numeric: tabular-nums;
+    }
+    .hud-tl { top: 4px; left: 4px; }
+    .hud-tr { top: 4px; right: 4px; text-align: right; }
+    .hud-bl { bottom: 4px; left: 4px; }
+
+    .hud-strong {
+      color: var(--text);
+      font-weight: 600;
+    }
+
+    /* Detail Card */
+    .detail-card {
+      background: var(--panel);
+      border: 1px solid var(--panel-border);
+      border-radius: 14px;
+      padding: 10px 12px;
+      flex-shrink: 0;
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+    }
+
+    .detail-empty {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--muted);
+      gap: 8px;
+    }
+
+    .detail-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 8px;
+      gap: 8px;
+    }
+
+    .detail-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 15px;
+      font-weight: 700;
+    }
+
+    .badge {
+      font-size: 10px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.1);
+      color: var(--text);
+    }
+
+    .detail-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+    }
+
+    .metric {
+      background: rgba(4, 11, 14, 0.55);
+      border: 1px solid rgba(255, 255, 255, 0.06);
+      border-radius: 8px;
+      padding: 6px 7px;
+    }
+
+    .metric-label {
+      font-size: 10px;
+      color: var(--muted);
+      margin-bottom: 2px;
+    }
+
+    .metric-val {
+      font-size: 12px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Modal for Location / Settings */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.65);
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+      display: none;
+      align-items: flex-end;
+      justify-content: center;
+      z-index: 50;
+      padding: 12px;
+      padding-bottom: calc(var(--safe-bottom) + 12px);
+    }
+
+    .modal-backdrop.open {
+      display: flex;
+    }
+
+    .modal {
+      width: 100%;
+      max-width: 480px;
+      background: #08161c;
+      border: 1px solid var(--panel-border);
+      border-radius: 18px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      max-height: 85dvh;
+      overflow-y: auto;
+    }
+
+    .modal h3 {
+      margin: 0;
+      font-size: 16px;
+    }
+
+    .city-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+    }
+
+    .input-row {
+      display: flex;
+      gap: 8px;
+    }
+
+    input[type="number"], input[type="text"] {
+      width: 100%;
+      background: #040b0e;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      color: var(--text);
+      border-radius: 10px;
+      padding: 9px 10px;
+      font-size: 13px;
+      user-select: text;
+    }
+
+    .hint-box {
+      font-size: 11px;
+      line-height: 1.5;
+      color: var(--muted);
+      background: rgba(255, 255, 255, 0.04);
+      border-radius: 10px;
+      padding: 9px 10px;
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <!-- Top Bar -->
+    <div class="topbar">
+      <div class="brand">
+        <div class="brand-title">
+          <span id="statusDot" class="pulse-dot"></span>
+          <span>天穹雷达</span>
+        </div>
+        <div id="statusText" class="status-line">正在初始化定位与数据...</div>
+      </div>
+      <div class="top-actions">
+        <button id="btnCompass" title="切换指南针随动模式">🧭 朝向: 固定北</button>
+        <button id="btnLoc" title="设置位置">📍 定位</button>
+        <button id="btnRefresh" title="立即刷新">↻</button>
+      </div>
+    </div>
+
+    <!-- Radius & Mode Controls -->
+    <div class="controls-row">
+      <div class="seg-group" id="radiusGroup">
+        <button class="seg-btn" data-km="30">30 km</button>
+        <button class="seg-btn active" data-km="100">100 km</button>
+        <button class="seg-btn" data-km="200">200 km</button>
+      </div>
+      <div class="seg-group" id="modeGroup">
+        <button class="seg-btn active" data-mode="live">实时接口</button>
+        <button class="seg-btn" data-mode="sim">演示模式</button>
+      </div>
+    </div>
+
+    <!-- Legend / Filter Chips -->
+    <div class="legend-row" id="filterRow">
+      <button class="chip on" data-filter="low">
+        <span class="dot" style="background: var(--low-alt);"></span>
+        <span>低空飞机 (&lt;3km)</span>
+        <span id="cntLow">0</span>
+      </button>
+      <button class="chip on" data-filter="high">
+        <span class="dot" style="background: var(--high-alt);"></span>
+        <span>高空航线 (≥3km)</span>
+        <span id="cntHigh">0</span>
+      </button>
+      <button class="chip on" data-filter="station">
+        <span class="dot" style="background: var(--station);"></span>
+        <span>空间站 (ISS/天宫)</span>
+        <span id="cntStation">0</span>
+      </button>
+      <button class="chip on" data-filter="sat">
+        <span class="dot" style="background: var(--satellite);"></span>
+        <span>常见卫星</span>
+        <span id="cntSat">0</span>
+      </button>
+    </div>
+
+    <!-- Radar Canvas -->
+    <div class="radar-stage" id="radarStage">
+      <canvas id="radar"></canvas>
+      <div class="hud-tl">
+        <div>位置: <span class="hud-strong" id="hudLoc">--</span></div>
+        <div>航向: <span class="hud-strong" id="hudHeading">0° (正北)</span></div>
+      </div>
+      <div class="hud-tr">
+        <div>半径: <span class="hud-strong" id="hudRadius">100 km</span></div>
+        <div>目标: <span class="hud-strong" id="hudCount">0</span></div>
+      </div>
+      <div class="hud-bl" id="hudNote">
+        航天器过境半径按地平线(约2200km)映射至外环提示
+      </div>
+    </div>
+
+    <!-- Selected Target Detail Card -->
+    <div class="detail-card" id="detailCard">
+      <div class="detail-empty">
+        <span>点击雷达上的飞机或空间站图标查看实时参数</span>
+        <span id="lastUpdate">--:--:--</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Location Modal -->
+  <div class="modal-backdrop" id="locModal">
+    <div class="modal">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <h3>设置观测位置</h3>
+        <button id="btnCloseModal">关闭</button>
+      </div>
+
+      <button id="btnUseGPS" class="active" style="justify-content:center;padding:10px;">
+        📡 使用 iPhone GPS 自动定位
+      </button>
+
+      <div style="font-size:12px;color:var(--muted);">常用城市快速切换：</div>
+      <div class="city-grid" id="cityGrid"></div>
+
+      <div style="font-size:12px;color:var(--muted);">手动输入经纬度：</div>
+      <div class="input-row">
+        <input type="number" id="inLat" step="0.0001" placeholder="纬度 如 31.2304" />
+        <input type="number" id="inLon" step="0.0001" placeholder="经度 如 121.4737" />
+        <button id="btnApplyCoords">确定</button>
+      </div>
+
+      <div style="font-size:12px;color:var(--muted);">纯 iPhone 离线/快捷指令导入实时航班 JSON：</div>
+      <div class="input-row">
+        <input type="text" id="inJson" placeholder="粘贴 FR24 / OpenSky / airplanes.live JSON" />
+        <button id="btnImportJson">导入</button>
+      </div>
+
+      <div class="hint-box">
+        <strong>纯 iPhone 运行说明：</strong><br />
+        1. <strong>空间站/卫星</strong>：内置 J2 轨道推算模型，纯离线即可在 iPhone 上实时计算过境方位与仰角。<br />
+        2. <strong>国内直连实时航班</strong>：受限于浏览器跨域(CORS)与海外接口连通性，若直连超时，可用 iPhone 自带「快捷指令」请求 Flightradar24 接口并复制结果粘贴到上方导入框，或点击「演示模式」。
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      // =========================================================
+      // 1. State & Constants
+      // =========================================================
+      const CITIES = [
+        { name: "上海", lat: 31.2304, lon: 121.4737 },
+        { name: "北京", lat: 39.9042, lon: 116.4074 },
+        { name: "深圳", lat: 22.5431, lon: 114.0579 },
+        { name: "广州", lat: 23.1291, lon: 113.2644 },
+        { name: "成都", lat: 30.5728, lon: 104.0668 },
+        { name: "杭州", lat: 30.2741, lon: 120.1551 },
+        { name: "西安", lat: 34.3416, lon: 108.9398 },
+        { name: "武汉", lat: 30.5928, lon: 114.3055 }
+      ];
+
+      // Built-in fallback orbital elements (used if Celestrak is unreachable)
+      const FALLBACK_SATS = [
+        {
+          norad: 25544, name: "ISS (国际空间站)", kind: "station",
+          inclination: 51.6416, raan: 210.5, ecc: 0.0005, argp: 85.0, ma: 40.0,
+          meanMotion: 15.495, epochMs: Date.UTC(2026, 11, 16, 0, 0, 0)
+        },
+        {
+          norad: 48274, name: "CSS 天宫空间站", kind: "station",
+          inclination: 41.474, raan: 145.2, ecc: 0.0004, argp: 112.0, ma: 195.0,
+          meanMotion: 15.612, epochMs: Date.UTC(2026, 11, 16, 0, 0, 0)
+        },
+        {
+          norad: 20580, name: "HST 哈勃望远镜", kind: "sat",
+          inclination: 28.469, raan: 78.4, ecc: 0.0003, argp: 240.0, ma: 110.0,
+          meanMotion: 15.145, epochMs: Date.UTC(2026, 11, 16, 0, 0, 0)
+        },
+        {
+          norad: 33591, name: "NOAA-19 气象卫星", kind: "sat",
+          inclination: 99.15, raan: 310.0, ecc: 0.0014, argp: 60.0, ma: 270.0,
+          meanMotion: 14.124, epochMs: Date.UTC(2026, 11, 16, 0, 0, 0)
+        },
+        {
+          norad: 40697, name: "Sentinel-2A", kind: "sat",
+          inclination: 98.57, raan: 52.0, ecc: 0.0001, argp: 90.0, ma: 15.0,
+          meanMotion: 14.308, epochMs: Date.UTC(2026, 11, 16, 0, 0, 0)
+        }
+      ];
+
+      const state = {
+        lat: 31.2304,
+        lon: 121.4737,
+        locName: "上海 (默认)",
+        radiusKm: 100,
+        mode: "live", // 'live' | 'sim'
+        compassOn: false,
+        headingDeg: 0,
+        filters: { low: true, high: true, station: true, sat: true },
+        aircraft: [],
+        trails: new Map(), // id -> [{lat, lon}]
+        satElements: [...FALLBACK_SATS],
+        satSource: "内置轨道推算",
+        airSource: "等待连接",
+        spaceObjects: [],
+        selectedId: null,
+        sweepAngle: 0,
+        lastFetchTime: 0,
+        simObjects: []
+      };
+
+      // =========================================================
+      // 2. DOM References
+      // =========================================================
+      const canvas = document.getElementById("radar");
+      const ctx = canvas.getContext("2d");
+      const stage = document.getElementById("radarStage");
+      const statusDot = document.getElementById("statusDot");
+      const statusText = document.getElementById("statusText");
+      const btnCompass = document.getElementById("btnCompass");
+      const btnLoc = document.getElementById("btnLoc");
+      const btnRefresh = document.getElementById("btnRefresh");
+      const hudLoc = document.getElementById("hudLoc");
+      const hudHeading = document.getElementById("hudHeading");
+      const hudRadius = document.getElementById("hudRadius");
+      const hudCount = document.getElementById("hudCount");
+      const detailCard = document.getElementById("detailCard");
+      const lastUpdate = document.getElementById("lastUpdate");
+      const locModal = document.getElementById("locModal");
+
+      // =========================================================
+      // 3. Geodesy & Astronomy Math
+      // =========================================================
+      const DEG = Math.PI / 180;
+      const RAD = 180 / Math.PI;
+      const R_EARTH = 6371.0; // km
+
+      function haversineKm(lat1, lon1, lat2, lon2) {
+        const dLat = (lat2 - lat1) * DEG;
+        const dLon = (lon2 - lon1) * DEG;
+        const a = Math.sin(dLat / 2) ** 2 +
+                  Math.cos(lat1 * DEG) * Math.cos(lat2 * DEG) * Math.sin(dLon / 2) ** 2;
+        return 2 * R_EARTH * Math.asin(Math.min(1, Math.sqrt(a)));
+      }
+
+      function bearingDeg(lat1, lon1, lat2, lon2) {
+        const y = Math.sin((lon2 - lon1) * DEG) * Math.cos(lat2 * DEG);
+        const x = Math.cos(lat1 * DEG) * Math.sin(lat2 * DEG) -
+                  Math.sin(lat1 * DEG) * Math.cos(lat2 * DEG) * Math.cos((lon2 - lon1) * DEG);
+        return ((Math.atan2(y, x) * RAD) + 360) % 360;
+      }
+
+      function elevationDeg(distKm, altKm) {
+        // Approximate topocentric elevation angle using spherical Earth
+        const gamma = distKm / R_EARTH;
+        const rObs = R_EARTH;
+        const rSat = R_EARTH + altKm;
+        const num = rSat * Math.cos(gamma) - rObs;
+        const den = rSat * Math.sin(gamma);
+        if (distKm < 0.01) return 90;
+        return Math.atan2(num, den) * RAD;
+      }
+
+      // GMST in radians from UTC ms
+      function gmstRad(ms) {
+        const jd = ms / 86400000 + 2440587.5;
+        const t = (jd - 2451545.0) / 36525.0;
+        let gmst = 280.46061837 + 360.98564736629 * (jd - 2451545.0) +
+                   0.000387933 * t * t - (t * t * t) / 38710000.0;
+        return (((gmst % 360) + 360) % 360) * DEG;
+      }
+
+      // Keplerian + J2 orbital propagation (returns lat, lon, altKm, speedKms)
+      function propagateSat(sat, nowMs) {
+        const dtSec = (nowMs - sat.epochMs) / 1000;
+        const mu = 398600.4418; // km^3/s^2
+        const n = (sat.meanMotion * 2 * Math.PI) / 86400; // rad/s
+        const a = Math.cbrt(mu / (n * n)); // semi-major axis km
+        const inc = sat.inclination * DEG;
+        const e = sat.ecc || 0.0005;
+
+        // J2 nodal precession
+        const j2 = 1.08262668e-3;
+        const re = 6378.137;
+        const p = a * (1 - e * e);
+        const raanDot = -1.5 * j2 * Math.pow(re / p, 2) * n * Math.cos(inc);
+        const argpDot = 0.75 * j2 * Math.pow(re / p, 2) * n * (5 * Math.cos(inc) ** 2 - 1);
+
+        const M = (sat.ma * DEG + n * dtSec) % (2 * Math.PI);
+        // Solve Kepler's equation E - e*sin(E) = M
+        let E = M;
+        for (let i = 0; i < 5; i++) {
+          E = E - (E - e * Math.sin(E) - M) / (1 - e * Math.cos(E));
+        }
+        const nu = 2 * Math.atan2(Math.sqrt(1 + e) * Math.sin(E / 2), Math.sqrt(1 - e) * Math.cos(E / 2));
+        const r = a * (1 - e * Math.cos(E));
+
+        const argp = sat.argp * DEG + argpDot * dtSec;
+        const raan = sat.raan * DEG + raanDot * dtSec;
+        const u = argp + nu;
+
+        // ECI coordinates
+        const xEci = r * (Math.cos(raan) * Math.cos(u) - Math.sin(raan) * Math.sin(u) * Math.cos(inc));
+        const yEci = r * (Math.sin(raan) * Math.cos(u) + Math.cos(raan) * Math.sin(u) * Math.cos(inc));
+        const zEci = r * (Math.sin(u) * Math.sin(inc));
+
+        // ECI to ECEF
+        const theta = gmstRad(nowMs);
+        const xEcef = xEci * Math.cos(theta) + yEci * Math.sin(theta);
+        const yEcef = -xEci * Math.sin(theta) + yEci * Math.cos(theta);
+        const zEcef = zEci;
+
+        const lon = Math.atan2(yEcef, xEcef) * RAD;
+        const hyp = Math.sqrt(xEcef * xEcef + yEcef * yEcef);
+        const lat = Math.atan2(zEcef, hyp) * RAD;
+        const altKm = r - R_EARTH;
+        const speedKms = Math.sqrt(mu * (2 / r - 1 / a));
+
+        return { lat, lon, altKm, speedKms };
+      }
+
+      // =========================================================
+      // 4. Data Fetching (Aircraft + Satellites + Simulation)
+      // =========================================================
+      function fetchWithTimeout(url, ms = 6500) {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), ms);
+        return fetch(url, { signal: ctrl.signal }).finally(() => clearTimeout(timer));
+      }
+
+      async function fetchSatellites() {
+        // 1) Try Celestrak GP JSON for ISS, CSS, HST, NOAA-19, Sentinel-2A
+        try {
+          const res = await fetchWithTimeout(
+            "https://celestrak.org/NORAD/elements/gp.php?CATNR=25544,48274,20580,33591,40697&FORMAT=json",
+            6000
+          );
+          if (res.ok) {
+            const arr = await res.json();
+            if (Array.isArray(arr) && arr.length > 0) {
+              const nameMap = {
+                25544: { name: "ISS (国际空间站)", kind: "station" },
+                48274: { name: "CSS 天宫空间站", kind: "station" },
+                20580: { name: "HST 哈勃望远镜", kind: "sat" },
+                33591: { name: "NOAA-19 气象卫星", kind: "sat" },
+                40697: { name: "Sentinel-2A", kind: "sat" }
+              };
+              state.satElements = arr.map(item => {
+                const meta = nameMap[item.NORAD_CAT_ID] || { name: item.OBJECT_NAME, kind: "sat" };
+                return {
+                  norad: item.NORAD_CAT_ID,
+                  name: meta.name,
+                  kind: meta.kind,
+                  inclination: Number(item.INCLINATION),
+                  raan: Number(item.RA_OF_ASC_NODE),
+                  ecc: Number(item.ECCENTRICITY),
+                  argp: Number(item.ARG_OF_PERICENTER),
+                  ma: Number(item.MEAN_ANOMALY),
+                  meanMotion: Number(item.MEAN_MOTION),
+                  epochMs: Date.parse(item.EPOCH + "Z") || Date.now()
+                };
+              });
+              state.satSource = "Celestrak 实时星历";
+              return;
+            }
+          }
+        } catch (_) {}
+
+        // 2) Fallback: try WhereTheISS for ISS live coordinates
+        try {
+          const res = await fetchWithTimeout("https://api.wheretheiss.at/v1/satellites/25544", 5000);
+          if (res.ok) {
+            const iss = await res.json();
+            state.liveIss = {
+              id: "SAT-25544",
+              name: "ISS (国际空间站)",
+              norad: 25544,
+              kind: "station",
+              lat: iss.latitude,
+              lon: iss.longitude,
+              altKm: iss.altitude,
+              speedKmh: iss.velocity,
+              heading: 0
+            };
+            state.satSource = "WhereTheISS + 轨道推算";
+            return;
+          }
+        } catch (_) {}
+
+        state.satSource = "内置轨道推算";
+      }
+
+      async function fetchAircraft() {
+        if (state.mode === "sim") {
+          generateSimData();
+          return;
+        }
+
+        const nm = Math.ceil(state.radiusKm * 0.54);
+        const dLat = state.radiusKm / 111.0;
+        const dLon = state.radiusKm / (111.0 * Math.max(0.2, Math.cos(state.lat * DEG)));
+
+        const providers = [];
+
+        // If served via local Python helper (http/https), try local CORS-free proxy first
+        if (location.protocol === "http:" || location.protocol === "https:") {
+          providers.push(
+            fetchWithTimeout(
+              `/api/aircraft?lat=${state.lat.toFixed(4)}&lon=${state.lon.toFixed(4)}&km=${state.radiusKm}`,
+              6000
+            ).then(async res => {
+              if (!res.ok) throw new Error("proxy");
+              const data = await res.json();
+              if (!data || !Array.isArray(data.ac)) throw new Error("proxy-empty");
+              return { list: data.ac, source: data.source || "本地代理" };
+            })
+          );
+        }
+
+        // Provider 1: airplanes.live
+        providers.push(
+          fetchWithTimeout(
+            `https://api.airplanes.live/v2/point/${state.lat.toFixed(4)}/${state.lon.toFixed(4)}/${nm}`,
+            6500
+          ).then(async res => {
+            if (!res.ok) throw new Error("airplanes.live");
+            const data = await res.json();
+            if (!data || !Array.isArray(data.ac)) throw new Error("empty");
+            return {
+              source: "airplanes.live",
+              list: data.ac.filter(a => a.lat != null && a.lon != null).map(a => ({
+                id: a.hex || a.flight || Math.random().toString(36).slice(2),
+                callsign: (a.flight || a.r || a.hex || "UNKNOWN").trim(),
+                type: a.t || "民航客机",
+                lat: a.lat,
+                lon: a.lon,
+                altM: typeof a.alt_baro === "number" ? a.alt_baro * 0.3048 : (typeof a.alt_geom === "number" ? a.alt_geom * 0.3048 : 8000),
+                speedKmh: typeof a.gs === "number" ? a.gs * 1.852 : 750,
+                heading: typeof a.track === "number" ? a.track : 0,
+                squawk: a.squawk || "--"
+              }))
+            };
+          })
+        );
+
+        // Provider 2: adsb.lol
+        providers.push(
+          fetchWithTimeout(
+            `https://api.adsb.lol/v2/lat/${state.lat.toFixed(4)}/lon/${state.lon.toFixed(4)}/dist/${nm}`,
+            6500
+          ).then(async res => {
+            if (!res.ok) throw new Error("adsb.lol");
+            const data = await res.json();
+            if (!data || !Array.isArray(data.ac)) throw new Error("empty");
+            return {
+              source: "adsb.lol",
+              list: data.ac.filter(a => a.lat != null && a.lon != null).map(a => ({
+                id: a.hex || a.flight || Math.random().toString(36).slice(2),
+                callsign: (a.flight || a.r || a.hex || "UNKNOWN").trim(),
+                type: a.t || "民航客机",
+                lat: a.lat,
+                lon: a.lon,
+                altM: typeof a.alt_baro === "number" ? a.alt_baro * 0.3048 : 8500,
+                speedKmh: typeof a.gs === "number" ? a.gs * 1.852 : 760,
+                heading: typeof a.track === "number" ? a.track : 0,
+                squawk: a.squawk || "--"
+              }))
+            };
+          })
+        );
+
+        // Provider 3: OpenSky Network
+        providers.push(
+          fetchWithTimeout(
+            `https://opensky-network.org/api/states/all?lamin=${(state.lat - dLat).toFixed(3)}&lomin=${(state.lon - dLon).toFixed(3)}&lamax=${(state.lat + dLat).toFixed(3)}&lomax=${(state.lon + dLon).toFixed(3)}`,
+            6500
+          ).then(async res => {
+            if (!res.ok) throw new Error("opensky");
+            const data = await res.json();
+            if (!data || !Array.isArray(data.states)) throw new Error("empty");
+            return {
+              source: "OpenSky",
+              list: data.states.filter(s => s[6] != null && s[5] != null && !s[8]).map(s => ({
+                id: s[0],
+                callsign: (s[1] || s[0] || "UNKNOWN").trim(),
+                type: s[2] || "民航客机",
+                lat: s[6],
+                lon: s[5],
+                altM: s[7] ?? s[13] ?? 9000,
+                speedKmh: s[9] != null ? s[9] * 3.6 : 780,
+                heading: s[10] ?? 0,
+                squawk: "--"
+              }))
+            };
+          })
+        );
+
+        // Provider 4: adsb.fi
+        providers.push(
+          fetchWithTimeout(
+            `https://opendata.adsb.fi/api/v2/lat/${state.lat.toFixed(4)}/lon/${state.lon.toFixed(4)}/dist/${nm}`,
+            10000
+          ).then(async res => {
+            if (!res.ok) throw new Error("adsb.fi");
+            const data = await res.json();
+            if (!data || !Array.isArray(data.aircraft)) throw new Error("empty");
+            return {
+              source: "adsb.fi",
+              list: data.aircraft.filter(a => a.lat != null && a.lon != null).map(a => ({
+                id: a.hex || a.flight || Math.random().toString(36).slice(2),
+                callsign: (a.flight || a.r || a.hex || "UNKNOWN").trim(),
+                type: a.t || "民航客机",
+                lat: a.lat,
+                lon: a.lon,
+                altM: typeof a.alt_baro === "number" ? a.alt_baro * 0.3048 : 8500,
+                speedKmh: typeof a.gs === "number" ? a.gs * 1.852 : 760,
+                heading: typeof a.track === "number" ? a.track : 0,
+                squawk: a.squawk || "--"
+              }))
+            };
+          })
+        );
+
+        try {
+          const result = await Promise.any(providers);
+          state.aircraft = result.list;
+          state.airSource = result.source;
+          updateTrails(result.list);
+          setStatus("live", `实时连接: ${result.source} · ${state.satSource}`);
+        } catch (aggErr) {
+          const errs = (aggErr && aggErr.errors) ? aggErr.errors.map(e => e.message || String(e)) : ["未知错误"];
+          const isQuickLookOrCors = errs.some(m => /Load failed|Failed to fetch|NetworkError|null/i.test(m));
+          const isTimeout = errs.every(m => /AbortError|aborted|timeout/i.test(m));
+          const reason = isQuickLookOrCors
+            ? (location.protocol === "file:" ? "iOS 本地文件(file://)或文件App预览拦截了联网请求" : "跨域(CORS)或网络被拦截")
+            : isTimeout
+              ? "接口请求超时"
+              : `接口返回异常 (${errs[0]})`;
+
+          state.airSource = "接口不可用";
+          setStatus("err", `${reason} · 可点「演示模式」`);
+          if (!state.selectedId) {
+            detailCard.innerHTML = `
+              <div class="detail-empty">
+                <span style="line-height:1.4;">${reason}</span>
+                <button class="active" onclick="document.querySelector('[data-mode=sim]').click()">切换演示模式</button>
+              </div>
+            `;
+          }
+        }
+        state.lastFetchTime = Date.now();
+        updateClockLabel();
+      }
+
+      function updateTrails(list) {
+        const activeIds = new Set();
+        for (const ac of list) {
+          activeIds.add(ac.id);
+          const arr = state.trails.get(ac.id) || [];
+          const last = arr[arr.length - 1];
+          if (!last || haversineKm(last.lat, last.lon, ac.lat, ac.lon) > 0.2) {
+            arr.push({ lat: ac.lat, lon: ac.lon });
+            if (arr.length > 10) arr.shift();
+            state.trails.set(ac.id, arr);
+          }
+        }
+        for (const k of state.trails.keys()) {
+          if (!activeIds.has(k)) state.trails.delete(k);
+        }
+      }
+
+      function generateSimData() {
+        if (state.simObjects.length === 0) {
+          const calls = ["CCA1501", "CES5108", "CSN3102", "CHH7604", "CXA8421", "DKH1105", "CSC8812", "CPA365", "ANA920", "JAL872"];
+          const types = ["A320", "B738", "A359", "B789", "C919", "A321", "B77W", "A333"];
+          state.simObjects = calls.map((c, idx) => {
+            const ang = (idx * 36 + Math.random() * 20) * DEG;
+            const dist = 12 + Math.random() * (state.radiusKm * 0.78);
+            const dLat = (dist * Math.cos(ang)) / 111.0;
+            const dLon = (dist * Math.sin(ang)) / (111.0 * Math.cos(state.lat * DEG));
+            return {
+              id: "SIM-" + c,
+              callsign: c,
+              type: types[idx % types.length],
+              lat: state.lat + dLat,
+              lon: state.lon + dLon,
+              altM: idx % 3 === 0 ? 1200 + Math.random() * 1500 : 8200 + Math.random() * 3500,
+              speedKmh: idx % 3 === 0 ? 420 + Math.random() * 120 : 810 + Math.random() * 110,
+              heading: Math.floor(Math.random() * 360),
+              squawk: String(2100 + idx * 17)
+            };
+          });
+        } else {
+          // Advance simulated planes smoothly
+          for (const ac of state.simObjects) {
+            const stepKm = (ac.speedKmh / 3600) * 2.5;
+            const hRad = ac.heading * DEG;
+            ac.lat += (stepKm * Math.cos(hRad)) / 111.0;
+            ac.lon += (stepKm * Math.sin(hRad)) / (111.0 * Math.cos(state.lat * DEG));
+            if (haversineKm(state.lat, state.lon, ac.lat, ac.lon) > state.radiusKm * 0.95) {
+              ac.heading = (ac.heading + 145) % 360;
+            }
+          }
+        }
+        state.aircraft = state.simObjects;
+        updateTrails(state.aircraft);
+        setStatus("sim", "演示模式 (模拟航班 + 真实轨道推算)");
+        updateClockLabel();
+      }
+
+      function computeSpaceObjects() {
+        const now = Date.now();
+        const out = [];
+        for (const sat of state.satElements) {
+          let pos;
+          if (sat.norad === 25544 && state.liveIss && state.mode === "live") {
+            pos = {
+              lat: state.liveIss.lat,
+              lon: state.liveIss.lon,
+              altKm: state.liveIss.altKm,
+              speedKms: state.liveIss.speedKmh / 3600
+            };
+          } else {
+            pos = propagateSat(sat, now);
+          }
+          const distKm = haversineKm(state.lat, state.lon, pos.lat, pos.lon);
+          const brg = bearingDeg(state.lat, state.lon, pos.lat, pos.lon);
+          const elev = elevationDeg(distKm, pos.altKm);
+          // Show spacecraft within ~2600 km (near horizon or approaching)
+          out.push({
+            id: "SAT-" + sat.norad,
+            callsign: sat.name,
+            type: `NORAD ${sat.norad}`,
+            kind: sat.kind,
+            lat: pos.lat,
+            lon: pos.lon,
+            altM: pos.altKm * 1000,
+            speedKmh: pos.speedKms * 3600,
+            heading: brg,
+            distKm,
+            az: brg,
+            elev
+          });
+        }
+        state.spaceObjects = out;
+      }
+
+      function setStatus(type, msg) {
+        statusDot.className = "pulse-dot" + (type === "sim" ? " sim" : type === "err" ? " err" : "");
+        statusText.textContent = msg;
+      }
+
+      function updateClockLabel() {
+        const d = new Date();
+        lastUpdate.textContent = d.toTimeString().slice(0, 8);
+      }
+
+      // =========================================================
+      // 5. Radar Rendering
+      // =========================================================
+      let renderedTargets = []; // hit-test cache
+
+      function resizeCanvas() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 3);
+        const rect = stage.getBoundingClientRect();
+        canvas.width = Math.floor(rect.width * dpr);
+        canvas.height = Math.floor(rect.height * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+
+      function drawRadar() {
+        const rect = stage.getBoundingClientRect();
+        const w = rect.width;
+        const h = rect.height;
+        const cx = w / 2;
+        const cy = h / 2;
+        const R = Math.max(80, Math.min(w, h) / 2 - 22);
+
+        ctx.clearRect(0, 0, w, h);
+
+        // Background disc
+        const bgGrad = ctx.createRadialGradient(cx, cy, 4, cx, cy, R);
+        bgGrad.addColorStop(0, "rgba(14, 42, 46, 0.55)");
+        bgGrad.addColorStop(1, "rgba(4, 12, 16, 0.92)");
+        ctx.fillStyle = bgGrad;
+        ctx.beginPath();
+        ctx.arc(cx, cy, R, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Concentric range rings
+        const rings = [0.25, 0.5, 0.75, 1.0];
+        ctx.lineWidth = 1;
+        rings.forEach((f, idx) => {
+          ctx.strokeStyle = idx === 3 ? "rgba(34, 255, 136, 0.42)" : "rgba(34, 255, 136, 0.16)";
+          ctx.beginPath();
+          ctx.arc(cx, cy, R * f, 0, Math.PI * 2);
+          ctx.stroke();
+
+          if (idx < 3) {
+            ctx.fillStyle = "rgba(125, 161, 168, 0.75)";
+            ctx.font = "10px -apple-system, sans-serif";
+            ctx.textAlign = "left";
+            ctx.fillText(`${Math.round(state.radiusKm * f)}km`, cx + 4, cy - R * f + 11);
+          }
+        });
+
+        // Crosshairs & Cardinal directions (rotated by -headingDeg when compass is ON)
+        const rotDeg = state.compassOn ? -state.headingDeg : 0;
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(rotDeg * DEG);
+
+        ctx.strokeStyle = "rgba(34, 255, 136, 0.14)";
+        ctx.beginPath();
+        ctx.moveTo(-R, 0); ctx.lineTo(R, 0);
+        ctx.moveTo(0, -R); ctx.lineTo(0, R);
+        ctx.stroke();
+
+        // Degree ticks every 30 deg
+        for (let a = 0; a < 360; a += 30) {
+          const rad = (a - 90) * DEG;
+          ctx.strokeStyle = a % 90 === 0 ? "rgba(34, 255, 136, 0.5)" : "rgba(34, 255, 136, 0.22)";
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(rad) * (R - 6), Math.sin(rad) * (R - 6));
+          ctx.lineTo(Math.cos(rad) * R, Math.sin(rad) * R);
+          ctx.stroke();
+        }
+
+        // Cardinal labels
+        const dirs = [["N", 0], ["E", 90], ["S", 180], ["W", 270]];
+        ctx.font = "bold 12px -apple-system, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        dirs.forEach(([label, deg]) => {
+          const rad = (deg - 90) * DEG;
+          const tx = Math.cos(rad) * (R + 12);
+          const ty = Math.sin(rad) * (R + 12);
+          ctx.fillStyle = label === "N" ? "#fb7185" : "rgba(180, 225, 215, 0.85)";
+          ctx.fillText(label, tx, ty);
+        });
+        ctx.restore();
+
+        // Sweep beam
+        state.sweepAngle = (state.sweepAngle + 1.35) % 360;
+        const sweepRad = (state.sweepAngle - 90) * DEG;
+        ctx.save();
+        ctx.translate(cx, cy);
+        for (let i = 0; i < 24; i++) {
+          const a0 = sweepRad - (i * 1.8) * DEG;
+          const a1 = sweepRad - ((i + 1) * 1.8) * DEG;
+          ctx.strokeStyle = `rgba(34, 255, 136, ${0.24 * (1 - i / 24)})`;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.arc(0, 0, R, a1, a0);
+          ctx.closePath();
+          ctx.fillStyle = `rgba(34, 255, 136, ${0.018 * (1 - i / 24)})`;
+          ctx.fill();
+        }
+        ctx.strokeStyle = "rgba(34, 255, 136, 0.75)";
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(Math.cos(sweepRad) * R, Math.sin(sweepRad) * R);
+        ctx.stroke();
+        ctx.restore();
+
+        // Center observer dot
+        ctx.fillStyle = "#ffffff";
+        ctx.beginPath();
+        ctx.arc(cx, cy, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Compute & render targets
+        computeSpaceObjects();
+        renderedTargets = [];
+        let cLow = 0, cHigh = 0, cStation = 0, cSat = 0;
+
+        // 1) Aircraft
+        for (const ac of state.aircraft) {
+          const distKm = haversineKm(state.lat, state.lon, ac.lat, ac.lon);
+          if (distKm > state.radiusKm) continue;
+          const isLow = ac.altM < 3000;
+          if (isLow) cLow++; else cHigh++;
+          if ((isLow && !state.filters.low) || (!isLow && !state.filters.high)) continue;
+
+          const az = bearingDeg(state.lat, state.lon, ac.lat, ac.lon);
+          const elev = elevationDeg(distKm, ac.altM / 1000);
+          const rPx = (distKm / state.radiusKm) * R;
+          const angleRad = ((az + rotDeg) - 90) * DEG;
+          const x = cx + Math.cos(angleRad) * rPx;
+          const y = cy + Math.sin(angleRad) * rPx;
+          const color = isLow ? "#38bdf8" : "#22ff88";
+
+          // Trail
+          const trail = state.trails.get(ac.id);
+          if (trail && trail.length > 1) {
+            ctx.strokeStyle = isLow ? "rgba(56, 189, 248, 0.38)" : "rgba(34, 255, 136, 0.35)";
+            ctx.lineWidth = 1.4;
+            ctx.beginPath();
+            trail.forEach((pt, idx) => {
+              const d = Math.min(state.radiusKm, haversineKm(state.lat, state.lon, pt.lat, pt.lon));
+              const b = bearingDeg(state.lat, state.lon, pt.lat, pt.lon);
+              const pr = (d / state.radiusKm) * R;
+              const pa = ((b + rotDeg) - 90) * DEG;
+              const px = cx + Math.cos(pa) * pr;
+              const py = cy + Math.sin(pa) * pr;
+              if (idx === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+            });
+            ctx.stroke();
+          }
+
+          // Aircraft arrow icon
+          const hdgRad = ((ac.heading + rotDeg) - 90) * DEG;
+          ctx.save();
+          ctx.translate(x, y);
+          ctx.rotate(hdgRad);
+          ctx.fillStyle = color;
+          ctx.beginPath();
+          ctx.moveTo(7, 0);
+          ctx.lineTo(-5, -4.5);
+          ctx.lineTo(-2.5, 0);
+          ctx.lineTo(-5, 4.5);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+
+          // Selection ring & label
+          const isSel = state.selectedId === ac.id;
+          if (isSel) {
+            ctx.strokeStyle = "#ffffff";
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.arc(x, y, 11, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+
+          ctx.fillStyle = "rgba(230, 247, 242, 0.85)";
+          ctx.font = "10px -apple-system, sans-serif";
+          ctx.textAlign = "left";
+          ctx.fillText(ac.callsign, x + 8, y + 3);
+
+          renderedTargets.push({
+            ...ac,
+            category: isLow ? "低空飞机" : "高空航线",
+            color,
+            distKm,
+            az,
+            elev,
+            x,
+            y
+          });
+        }
+
+        // 2) Space Stations & Satellites
+        for (const sat of state.spaceObjects) {
+          if (sat.kind === "station") cStation++; else cSat++;
+          if ((sat.kind === "station" && !state.filters.station) ||
+              (sat.kind === "sat" && !state.filters.sat)) continue;
+
+          // Only show if within ~2600km (visible or approaching horizon)
+          if (sat.distKm > 2600) continue;
+
+          // Map within aircraft radius proportionally; if beyond radius, pin to outer ring (0.94R)
+          const rPx = sat.distKm <= state.radiusKm
+            ? (sat.distKm / state.radiusKm) * R
+            : R * 0.94;
+          const angleRad = ((sat.az + rotDeg) - 90) * DEG;
+          const x = cx + Math.cos(angleRad) * rPx;
+          const y = cy + Math.sin(angleRad) * rPx;
+          const color = sat.kind === "station" ? "#fbbf24" : "#e879f9";
+
+          // Glow + Diamond / Orbit marker
+          ctx.save();
+          ctx.translate(x, y);
+          ctx.fillStyle = color;
+          ctx.shadowColor = color;
+          ctx.shadowBlur = 10;
+          if (sat.kind === "station") {
+            // Space station cross-diamond
+            ctx.beginPath();
+            ctx.moveTo(0, -7);
+            ctx.lineTo(7, 0);
+            ctx.lineTo(0, 7);
+            ctx.lineTo(-7, 0);
+            ctx.closePath();
+            ctx.fill();
+            ctx.strokeStyle = "#ffffff";
+            ctx.lineWidth = 1;
+            ctx.stroke();
+          } else {
+            ctx.beginPath();
+            ctx.arc(0, 0, 4.5, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+
+          if (state.selectedId === sat.id) {
+            ctx.strokeStyle = "#ffffff";
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.arc(x, y, 12, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+
+          ctx.fillStyle = color;
+          ctx.font = "bold 10px -apple-system, sans-serif";
+          ctx.textAlign = "left";
+          ctx.fillText(sat.callsign.split(" ")[0], x + 9, y + 3);
+
+          renderedTargets.push({
+            ...sat,
+            category: sat.kind === "station" ? "空间站" : "人造卫星",
+            color,
+            x,
+            y
+          });
+        }
+
+        // Update counters & selected card
+        document.getElementById("cntLow").textContent = cLow;
+        document.getElementById("cntHigh").textContent = cHigh;
+        document.getElementById("cntStation").textContent = cStation;
+        document.getElementById("cntSat").textContent = cSat;
+        hudCount.textContent = renderedTargets.length;
+
+        if (state.selectedId) {
+          const found = renderedTargets.find(t => t.id === state.selectedId);
+          if (found) renderDetail(found);
+        }
+
+        requestAnimationFrame(drawRadar);
+      }
+
+      function renderDetail(t) {
+        const altStr = t.altM >= 10000
+          ? `${(t.altM / 1000).toFixed(1)} km`
+          : `${Math.round(t.altM)} m`;
+        const elevStr = `${t.elev.toFixed(1)}° ${t.elev >= 0 ? "(地平线上)" : "(地平线下)"}`;
+
+        detailCard.innerHTML = `
+          <div class="detail-header">
+            <div class="detail-title">
+              <span class="dot" style="background:${t.color};width:10px;height:10px;"></span>
+              <span>${t.callsign}</span>
+              <span class="badge">${t.category}</span>
+            </div>
+            <span style="font-size:11px;color:var(--muted);">${t.type}</span>
+          </div>
+          <div class="detail-grid">
+            <div class="metric">
+              <div class="metric-label">高度</div>
+              <div class="metric-val">${altStr}</div>
+            </div>
+            <div class="metric">
+              <div class="metric-label">速度</div>
+              <div class="metric-val">${Math.round(t.speedKmh)} km/h</div>
+            </div>
+            <div class="metric">
+              <div class="metric-label">水平距离</div>
+              <div class="metric-val">${t.distKm.toFixed(1)} km</div>
+            </div>
+            <div class="metric">
+              <div class="metric-label">方位 / 仰角</div>
+              <div class="metric-val">${Math.round(t.az)}° / ${Math.round(t.elev)}°</div>
+            </div>
+          </div>
+          <div style="margin-top:6px;font-size:11px;color:var(--muted);display:flex;justify-content:space-between;">
+            <span>观测仰角: ${elevStr}</span>
+            <span>航向: ${Math.round(t.heading)}°</span>
+          </div>
+        `;
+      }
+
+      // =========================================================
+      // 6. Interactions (Canvas Tap, Compass, GPS, Modals)
+      // =========================================================
+      canvas.addEventListener("click", (ev) => {
+        const rect = canvas.getBoundingClientRect();
+        const x = ev.clientX - rect.left;
+        const y = ev.clientY - rect.top;
+
+        let best = null;
+        let bestD = 28; // generous touch radius
+        for (const t of renderedTargets) {
+          const d = Math.hypot(t.x - x, t.y - y);
+          if (d < bestD) {
+            bestD = d;
+            best = t;
+          }
+        }
+        if (best) {
+          state.selectedId = best.id;
+          renderDetail(best);
+        } else {
+          state.selectedId = null;
+          detailCard.innerHTML = `
+            <div class="detail-empty">
+              <span>点击雷达上的飞机或空间站图标查看实时参数</span>
+              <span>${new Date().toTimeString().slice(0, 8)}</span>
+            </div>
+          `;
+        }
+      });
+
+      // Radius selector
+      document.getElementById("radiusGroup").addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-km]");
+        if (!btn) return;
+        state.radiusKm = Number(btn.dataset.km);
+        hudRadius.textContent = `${state.radiusKm} km`;
+        document.querySelectorAll("#radiusGroup .seg-btn").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        if (state.mode === "sim") state.simObjects = [];
+        fetchAircraft();
+      });
+
+      // Mode selector
+      document.getElementById("modeGroup").addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-mode]");
+        if (!btn) return;
+        state.mode = btn.dataset.mode;
+        document.querySelectorAll("#modeGroup .seg-btn").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        fetchAircraft();
+      });
+
+      // Filter chips
+      document.getElementById("filterRow").addEventListener("click", (e) => {
+        const chip = e.target.closest("[data-filter]");
+        if (!chip) return;
+        const key = chip.dataset.filter;
+        state.filters[key] = !state.filters[key];
+        chip.classList.toggle("on", state.filters[key]);
+      });
+
+      // Compass toggle (iOS DeviceOrientationEvent)
+      function handleOrientation(ev) {
+        if (!state.compassOn) return;
+        let heading = null;
+        if (typeof ev.webkitCompassHeading === "number") {
+          heading = ev.webkitCompassHeading;
+        } else if (ev.alpha != null) {
+          heading = (360 - ev.alpha) % 360;
+        }
+        if (heading != null && !Number.isNaN(heading)) {
+          state.headingDeg = heading;
+          hudHeading.textContent = `${Math.round(heading)}° (随动)`;
+        }
+      }
+
+      btnCompass.addEventListener("click", async () => {
+        if (!state.compassOn) {
+          if (typeof DeviceOrientationEvent !== "undefined" &&
+              typeof DeviceOrientationEvent.requestPermission === "function") {
+            try {
+              const perm = await DeviceOrientationEvent.requestPermission();
+              if (perm !== "granted") {
+                alert("未获得陀螺仪/罗盘权限，或当前本地 file:// 环境被 iOS 限制，将继续使用固定正北模式。");
+                return;
+              }
+            } catch (err) {
+              alert("当前环境不支持请求罗盘权限（iOS 需 HTTPS 或 localhost），将保持固定正北。");
+              return;
+            }
+          }
+          state.compassOn = true;
+          btnCompass.classList.add("active");
+          btnCompass.textContent = "🧭 朝向: 罗盘随动";
+          window.addEventListener("deviceorientation", handleOrientation, true);
+        } else {
+          state.compassOn = false;
+          state.headingDeg = 0;
+          btnCompass.classList.remove("active");
+          btnCompass.textContent = "🧭 朝向: 固定北";
+          hudHeading.textContent = "0° (正北)";
+          window.removeEventListener("deviceorientation", handleOrientation, true);
+        }
+      });
+
+      // Location modal
+      const cityGrid = document.getElementById("cityGrid");
+      CITIES.forEach(c => {
+        const b = document.createElement("button");
+        b.textContent = c.name;
+        b.style.justifyContent = "center";
+        b.addEventListener("click", () => {
+          applyLocation(c.lat, c.lon, c.name);
+          locModal.classList.remove("open");
+        });
+        cityGrid.appendChild(b);
+      });
+
+      btnLoc.addEventListener("click", () => {
+        document.getElementById("inLat").value = state.lat.toFixed(4);
+        document.getElementById("inLon").value = state.lon.toFixed(4);
+        locModal.classList.add("open");
+      });
+
+      document.getElementById("btnCloseModal").addEventListener("click", () => {
+        locModal.classList.remove("open");
+      });
+
+      document.getElementById("btnApplyCoords").addEventListener("click", () => {
+        const lat = parseFloat(document.getElementById("inLat").value);
+        const lon = parseFloat(document.getElementById("inLon").value);
+        if (Number.isFinite(lat) && Number.isFinite(lon) && lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180) {
+          applyLocation(lat, lon, `${lat.toFixed(2)}, ${lon.toFixed(2)}`);
+          locModal.classList.remove("open");
+        } else {
+          alert("请输入有效的经纬度");
+        }
+      });
+
+      function requestGPS(silent = false) {
+        if (!navigator.geolocation) {
+          if (!silent) alert("当前浏览器不支持地理定位");
+          return;
+        }
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            applyLocation(pos.coords.latitude, pos.coords.longitude, "GPS 当前位置");
+            locModal.classList.remove("open");
+          },
+          () => {
+            if (!silent) alert("GPS 定位失败或被系统限制（本地 file:// 打开时可选择城市或手动输入经纬度）。");
+          },
+          { enableHighAccuracy: true, timeout: 6000 }
+        );
+      }
+
+      document.getElementById("btnUseGPS").addEventListener("click", () => requestGPS(false));
+
+      function applyLocation(lat, lon, name) {
+        state.lat = lat;
+        state.lon = lon;
+        state.locName = name;
+        state.trails.clear();
+        state.simObjects = [];
+        hudLoc.textContent = `${name} (${lat.toFixed(2)}, ${lon.toFixed(2)})`;
+        fetchAircraft();
+      }
+
+      function parseAnyAircraftJson(raw) {
+        const data = typeof raw === "string" ? JSON.parse(raw) : raw;
+        if (!data || typeof data !== "object") return null;
+
+        // 1) airplanes.live / adsb.lol / adsb.fi
+        const arr = Array.isArray(data.ac) ? data.ac : (Array.isArray(data.aircraft) ? data.aircraft : null);
+        if (arr) {
+          return {
+            source: "导入 ADS-B 数据",
+            list: arr.filter(a => a.lat != null && a.lon != null).map(a => ({
+              id: a.hex || a.flight || Math.random().toString(36).slice(2),
+              callsign: (a.flight || a.r || a.hex || "UNKNOWN").trim(),
+              type: a.t || "民航客机",
+              lat: a.lat,
+              lon: a.lon,
+              altM: typeof a.alt_baro === "number" ? a.alt_baro * 0.3048 : 8500,
+              speedKmh: typeof a.gs === "number" ? a.gs * 1.852 : 760,
+              heading: typeof a.track === "number" ? a.track : 0,
+              squawk: a.squawk || "--"
+            }))
+          };
+        }
+
+        // 2) OpenSky
+        if (Array.isArray(data.states)) {
+          return {
+            source: "导入 OpenSky 数据",
+            list: data.states.filter(s => s[6] != null && s[5] != null && !s[8]).map(s => ({
+              id: s[0],
+              callsign: (s[1] || s[0] || "UNKNOWN").trim(),
+              type: s[2] || "民航客机",
+              lat: s[6],
+              lon: s[5],
+              altM: s[7] ?? s[13] ?? 9000,
+              speedKmh: s[9] != null ? s[9] * 3.6 : 780,
+              heading: s[10] ?? 0,
+              squawk: "--"
+            }))
+          };
+        }
+
+        // 3) Flightradar24 feed.js
+        const frList = [];
+        for (const [k, v] of Object.entries(data)) {
+          if (!Array.isArray(v) || v.length < 14 || typeof v[1] !== "number" || typeof v[2] !== "number") continue;
+          frList.push({
+            id: k,
+            callsign: String(v[13] || v[16] || v[9] || k).trim(),
+            type: v[8] || "民航客机",
+            lat: v[1],
+            lon: v[2],
+            altM: (v[4] || 0) * 0.3048,
+            speedKmh: (v[5] || 0) * 1.852,
+            heading: v[3] || 0,
+            squawk: v[6] || "--"
+          });
+        }
+        if (frList.length > 0) {
+          return { source: "Flightradar24 导入", list: frList };
+        }
+        return null;
+      }
+
+      document.getElementById("btnImportJson").addEventListener("click", () => {
+        const txt = document.getElementById("inJson").value.trim();
+        if (!txt) return;
+        try {
+          const parsed = parseAnyAircraftJson(txt);
+          if (!parsed) {
+            alert("未识别的航班 JSON 格式");
+            return;
+          }
+          state.aircraft = parsed.list;
+          state.airSource = parsed.source;
+          updateTrails(parsed.list);
+          setStatus("live", `${parsed.source} (${parsed.list.length}架) · ${state.satSource}`);
+          updateClockLabel();
+          locModal.classList.remove("open");
+        } catch (err) {
+          alert("JSON 解析失败，请确认粘贴内容完整");
+        }
+      });
+
+      btnRefresh.addEventListener("click", () => {
+        fetchSatellites();
+        fetchAircraft();
+      });
+
+      // =========================================================
+      // 7. Boot
+      // =========================================================
+      window.addEventListener("resize", resizeCanvas);
+      resizeCanvas();
+      hudLoc.textContent = `${state.locName} (${state.lat.toFixed(2)}, ${state.lon.toFixed(2)})`;
+      requestGPS(true);
+      fetchSatellites();
+
+      // Check URL hash for Shortcut-injected data (#fr24=... or #data=...)
+      let hasHashData = false;
+      if (location.hash.startsWith("#fr24=") || location.hash.startsWith("#data=")) {
+        try {
+          const raw = decodeURIComponent(location.hash.split("=").slice(1).join("="));
+          const parsed = parseAnyAircraftJson(raw);
+          if (parsed) {
+            state.aircraft = parsed.list;
+            state.airSource = parsed.source;
+            updateTrails(parsed.list);
+            setStatus("live", `${parsed.source} (${parsed.list.length}架) · ${state.satSource}`);
+            hasHashData = true;
+          }
+        } catch (_) {}
+      }
+      if (!hasHashData) {
+        fetchAircraft();
+      }
+
+      // Auto-refresh aircraft every 10s (and sim every 2.5s)
+      setInterval(() => {
+        if (state.mode === "sim") {
+          generateSimData();
+        }
+      }, 2500);
+
+      setInterval(() => {
+        if (state.mode === "live") {
+          fetchAircraft();
+        }
+      }, 10000);
+
+      requestAnimationFrame(drawRadar);
+    })();
+  </script>
+</body>
+</html>
