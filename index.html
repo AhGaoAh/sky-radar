@@ -769,29 +769,32 @@
         const dLon = state.radiusKm / (111.0 * Math.max(0.2, Math.cos(state.lat * DEG)));
 
         const providers = [];
+        const wrapErr = (name, p) => p.catch(e => {
+          throw new Error(`${name}:${e && e.name === "AbortError" ? "超时" : (e && e.message ? e.message : "失败")}`);
+        });
 
-        // If served via local Python helper (http/https), try local CORS-free proxy first
-        if (location.protocol === "http:" || location.protocol === "https:") {
-          providers.push(
+        // Only try local Python proxy if hosted on localhost / LAN IP (not github.io)
+        if ((location.protocol === "http:" || location.protocol === "https:") && !location.hostname.endsWith("github.io")) {
+          providers.push(wrapErr("本地代理",
             fetchWithTimeout(
               `/api/aircraft?lat=${state.lat.toFixed(4)}&lon=${state.lon.toFixed(4)}&km=${state.radiusKm}`,
-              6000
+              5000
             ).then(async res => {
-              if (!res.ok) throw new Error("proxy");
+              if (!res.ok) throw new Error(`HTTP ${res.status}`);
               const data = await res.json();
-              if (!data || !Array.isArray(data.ac)) throw new Error("proxy-empty");
+              if (!data || !Array.isArray(data.ac)) throw new Error("empty");
               return { list: data.ac, source: data.source || "本地代理" };
             })
-          );
+          ));
         }
 
         // Provider 1: airplanes.live
-        providers.push(
+        providers.push(wrapErr("airplanes.live",
           fetchWithTimeout(
             `https://api.airplanes.live/v2/point/${state.lat.toFixed(4)}/${state.lon.toFixed(4)}/${nm}`,
-            6500
+            8000
           ).then(async res => {
-            if (!res.ok) throw new Error("airplanes.live");
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
             const data = await res.json();
             if (!data || !Array.isArray(data.ac)) throw new Error("empty");
             return {
@@ -809,15 +812,15 @@
               }))
             };
           })
-        );
+        ));
 
         // Provider 2: adsb.lol
-        providers.push(
+        providers.push(wrapErr("adsb.lol",
           fetchWithTimeout(
             `https://api.adsb.lol/v2/lat/${state.lat.toFixed(4)}/lon/${state.lon.toFixed(4)}/dist/${nm}`,
-            6500
+            8000
           ).then(async res => {
-            if (!res.ok) throw new Error("adsb.lol");
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
             const data = await res.json();
             if (!data || !Array.isArray(data.ac)) throw new Error("empty");
             return {
@@ -835,15 +838,15 @@
               }))
             };
           })
-        );
+        ));
 
         // Provider 3: OpenSky Network
-        providers.push(
+        providers.push(wrapErr("OpenSky",
           fetchWithTimeout(
             `https://opensky-network.org/api/states/all?lamin=${(state.lat - dLat).toFixed(3)}&lomin=${(state.lon - dLon).toFixed(3)}&lamax=${(state.lat + dLat).toFixed(3)}&lomax=${(state.lon + dLon).toFixed(3)}`,
-            6500
+            8000
           ).then(async res => {
-            if (!res.ok) throw new Error("opensky");
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
             const data = await res.json();
             if (!data || !Array.isArray(data.states)) throw new Error("empty");
             return {
@@ -861,15 +864,15 @@
               }))
             };
           })
-        );
+        ));
 
         // Provider 4: adsb.fi
-        providers.push(
+        providers.push(wrapErr("adsb.fi",
           fetchWithTimeout(
             `https://opendata.adsb.fi/api/v2/lat/${state.lat.toFixed(4)}/lon/${state.lon.toFixed(4)}/dist/${nm}`,
-            10000
+            9000
           ).then(async res => {
-            if (!res.ok) throw new Error("adsb.fi");
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
             const data = await res.json();
             if (!data || !Array.isArray(data.aircraft)) throw new Error("empty");
             return {
@@ -887,30 +890,38 @@
               }))
             };
           })
-        );
+        ));
+
+        // Provider 5: Flightradar24 via CORS relay (fallback when direct ADS-B APIs block browser Origin)
+        const frBounds = `${(state.lat + dLat).toFixed(3)},${(state.lat - dLat).toFixed(3)},${(state.lon - dLon).toFixed(3)},${(state.lon + dLon).toFixed(3)}`;
+        const frUrl = `https://data-cloud.flightradar24.com/zones/fcgi/feed.js?bounds=${frBounds}&faa=1&satellite=1&mlat=1&flarm=1&adsb=1&gnd=0&air=1&vehicles=0&estimated=1&maxage=14400&gliders=0&stats=0`;
+        ["https://api.codetabs.com/v1/proxy?quest=", "https://corsproxy.io/?url="].forEach((relay, idx) => {
+          providers.push(wrapErr(`FR24中继${idx + 1}`,
+            fetchWithTimeout(relay + encodeURIComponent(frUrl), 9500).then(async res => {
+              if (!res.ok) throw new Error(`HTTP ${res.status}`);
+              const data = await res.json();
+              const parsed = parseAnyAircraftJson(data);
+              if (!parsed || parsed.list.length === 0) throw new Error("empty");
+              return { source: "Flightradar24", list: parsed.list };
+            })
+          ));
+        });
 
         try {
           const result = await Promise.any(providers);
           state.aircraft = result.list;
           state.airSource = result.source;
           updateTrails(result.list);
-          setStatus("live", `实时连接: ${result.source} · ${state.satSource}`);
+          setStatus("live", `实时连接: ${result.source} (${result.list.length}架) · ${state.satSource}`);
         } catch (aggErr) {
           const errs = (aggErr && aggErr.errors) ? aggErr.errors.map(e => e.message || String(e)) : ["未知错误"];
-          const isQuickLookOrCors = errs.some(m => /Load failed|Failed to fetch|NetworkError|null/i.test(m));
-          const isTimeout = errs.every(m => /AbortError|aborted|timeout/i.test(m));
-          const reason = isQuickLookOrCors
-            ? (location.protocol === "file:" ? "iOS 本地文件(file://)或文件App预览拦截了联网请求" : "跨域(CORS)或网络被拦截")
-            : isTimeout
-              ? "接口请求超时"
-              : `接口返回异常 (${errs[0]})`;
-
+          const diag = errs.slice(0, 4).join(" | ");
           state.airSource = "接口不可用";
-          setStatus("err", `${reason} · 可点「演示模式」`);
+          setStatus("err", `连接失败: ${diag}`);
           if (!state.selectedId) {
             detailCard.innerHTML = `
               <div class="detail-empty">
-                <span style="line-height:1.4;">${reason}</span>
+                <span style="line-height:1.4;font-size:11px;">诊断: ${diag}</span>
                 <button class="active" onclick="document.querySelector('[data-mode=sim]').click()">切换演示模式</button>
               </div>
             `;
